@@ -1,0 +1,54 @@
+name: Build Icon Pack APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Finds the Gradle project wherever it is in the repo (also unzips MyIconPack.zip if present)
+      - name: Find the project
+        shell: bash
+        run: |
+          if [ -f MyIconPack.zip ]; then unzip -q -o MyIconPack.zip; fi
+          SETTINGS=$(find . -name settings.gradle.kts | head -n 1)
+          if [ -z "$SETTINGS" ]; then
+            echo "::error::No settings.gradle.kts found anywhere in the repo. Repo contents:"
+            ls -R | head -60
+            exit 1
+          fi
+          PROJ=$(dirname "$SETTINGS")
+          echo "Project folder: $PROJ"
+          echo "PROJ=$PROJ" >> "$GITHUB_ENV"
+          ls -la "$PROJ"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build APK
+        shell: bash
+        working-directory: ${{ env.PROJ }}
+        run: gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: icon-pack-apk
+          path: ${{ env.PROJ }}/app/build/outputs/apk/debug/*.apk
+
+      # If anything above fails, the full log is saved so you can download it
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
